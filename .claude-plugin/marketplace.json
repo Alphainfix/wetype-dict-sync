@@ -1,0 +1,16 @@
+{
+  "name": "wetype-dict-sync",
+  "description": "微信输入法（WeType）词库：导入搜狗词库，同步到 iPhone、iPad 和 Windows 电脑，瘦身，备份。非官方工具，与腾讯无关。A skill for moving a personal dictionary into WeType on macOS and syncing it to your iPhone, iPad and Windows PC. Unofficial; not affiliated with Tencent.",
+  "owner": {
+    "name": "Alphainfix",
+    "url": "https://github.com/Alphainfix"
+  },
+  "plugins": [
+    {
+      "name": "wetype-dict-sync",
+      "source": "./",
+      "description": "把搜狗等词库导入 Mac 上的微信输入法（WeType / 微信键盘），并让它同步到 iPhone、iPad 和 Windows 电脑；也做词库瘦身和备份导出。非官方工具，与腾讯无关。Import a Sogou user dictionary into WeType (WeChat Input Method) on macOS and get it synced to your iPhone, iPad and Windows PC. Unofficial; not affiliated with Tencent.",
+      "category": "productivity"
+    }
+  ]
+}
