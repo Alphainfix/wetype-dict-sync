@@ -2,10 +2,10 @@
 name: wetype-dict-sync
 description: 把搜狗等输入法的个人词库导入 Mac 上的微信输入法（WeType，也叫微信键盘），并让这些词真正同步到 iPhone、iPad 和 Windows 电脑；也负责词库瘦身（10 万条上限）、备份导出、查看同步状态。Use this skill whenever the user mentions 微信输入法 / WeType / 微信键盘 的词库或用户词库、个人词库同步、从搜狗（Sogou）或别的输入法迁移或导入词库到微信输入法、"导入的词手机上没有 / 手机同步不到电脑的词库"、词库超过 10 万条后词自己消失、备份或导出微信输入法词库、或者关联设备（匹配码）后词库不一致，even if they do not name this skill; the same goes for English requests such as "import my Sogou dictionary into WeType", "my WeType dictionary does not sync to my iPhone" or "back up the WeChat input method dictionary". macOS only; it writes the plain dictionary of WeType 3.0.3 (later versions encrypt it). Unofficial tool, not affiliated with Tencent.
 license: MIT
-compatibility: macOS only. Requires WeType (微信输入法) for Mac 3.0.3, whose dictionary is a plain LevelDB; 3.0.4 and later encrypt it and the scripts refuse to run. Needs python3, git and swiftc (Xcode Command Line Tools). scripts/setup.sh downloads imefuse from GitHub at a pinned commit.
+compatibility: macOS only. Requires WeType (微信输入法) for Mac 3.0.3, whose dictionary is a plain LevelDB; 3.0.4 and later encrypt it and the scripts refuse to run. Needs python3 and swiftc (Xcode Command Line Tools). The scripts download nothing; the imefuse modules they use (MIT) are included in scripts/vendor.
 metadata:
   author: Alphainfix
-  version: "0.1.0"
+  version: "0.1.1"
 ---
 
 # 微信输入法词库：导入、同步到其他设备、瘦身、备份
@@ -25,7 +25,7 @@ metadata:
 - **词库是私人数据**，里面有人名和打过的句子。所有脚本只打印数量，不打印词；你也不要把词表贴进对话、发到任何外部服务。验证用的词让用户自己挑几个告诉你。
 - **会重启输入法，还会抢一下键盘焦点。** 每推一批，输入法停大约一秒，随后一个几乎看不见的小窗口抢一下键盘焦点（不到一秒；服务器没确认时每隔几秒再来一次，一批最多 9 次），输入法靠这一下开始同步。正在打字的人会被打断，所以 `feed.py run` 只在电脑两分钟没人碰或锁屏时才动，语音输入进行中绝不动。瘦身和导入各停几秒。要跑一个小时左右的事，先告诉用户，最好在他离开电脑时跑。
 - **推送期间，系统当前选中的输入法要是微信输入法。** 唤醒是发给当前选中的输入法的。验证时一直选着微信输入法；选着别的输入法时没有试过，`status.py check` 和推送日志发现这种情况会提醒。
-- **脚本会动一个和更新有关的设置。** 每次重启输入法之前，把它的「上次检查更新时间」记成现在，免得重启顺带触发自动升级（`references/versions.md`）。先告诉用户。
+- **自动更新必须关着，而且由用户自己来关。** 微信输入法会自己静默升级，新版本的词库这套工具写不了。脚本不改任何和更新有关的设置：每次要重启输入法之前，它只读取微信输入法设置里的自动更新开关，不是「关」就退出，输入法和词库都不动。开着的，请用户自己到微信输入法的设置里关掉。设置文件里没有记录的（从没动过这个开关），脚本判断不了：请用户去看一眼，确认是关的，再运行 `python3 scripts/status.py update-off` 记下这次确认。细节见 `references/versions.md`。
 - **一次只跑一个。** 这些脚本靠状态文件夹里的一把锁互相让路，后来的那个会报「稍后再试」然后退出，什么都不动。想停掉正在跑的 `run`：建 `STOP` 文件，或者普通的 `kill <进程号>`，它会把输入法重新启动好再退出。不要用 `kill -9`。
 - **界面上的事归用户。** 手机上的设置、关联设备时的匹配码、在各台设备上打字验证，都是用户自己做。没有确认过自己能点界面，就不要答应「我来点」。
 - **每次改真词库都留退路。** `live` 类命令都要你给一个回滚文件夹，脚本先把整个词库原样拷进去再写，写完校验不过、或者中途被打断，都会自动放回。之后想撤回，用 `scripts/restore.py <回滚文件夹>`，不要自己动手挪微信输入法的文件夹。回滚拷贝和备份不要自己删，用户说可以再移到废纸篓。
@@ -34,12 +34,12 @@ metadata:
 
 ## 准备
 
-`setup.sh` 会从 GitHub 下载别人的代码 imefuse（`https://github.com/panda-z519/imefuse`，MIT 许可，固定在提交 `949f959b`），之后的脚本都要运行它。**先把这件事告诉用户，他同意了再跑。** 状态文件夹里已经有一份别的版本的 imefuse 时它会停下来，不会悄悄换用。
+这套脚本不下载任何东西，也不联网。读写词库用到的是别人的代码 imefuse（`https://github.com/panda-z519/imefuse`，MIT 许可）：提交 `949f959b` 里的 12 个文件原样放在 `scripts/vendor/imefuse/`，出处、用途和核对办法见 `scripts/vendor/NOTICE.md`。`setup.sh` 在本机编译四个 Swift 小工具，放进状态文件夹，然后跑一遍自检。
 
 下面的命令都以本 skill 的文件夹为当前目录（`scripts/`、`references/` 是相对它的路径）。
 
 ```bash
-bash scripts/setup.sh          # 取 imefuse（固定版本）、编译四个小工具，全部放进 ~/.wetype-dict-sync
+bash scripts/setup.sh          # 编译四个小工具，放进 ~/.wetype-dict-sync，然后自检
 python3 scripts/status.py check
 ```
 
@@ -50,7 +50,7 @@ python3 scripts/status.py check
 | WeType 版本不是 3.0.3 | 读 `references/versions.md`，和用户商量；工具不会在别的版本上写 |
 | 没有明文词库 | 还没登录微信，或者已经被新版本转成加密的了（同上） |
 | 两个同步开关 | 用户在 设置 → 跨设备 里打开「个人词库同步」「常用语同步」。验证过的配置是两个都开，只开前一个行不行没有试过，所以脚本两个都要求。显示 `??` 表示设置文件里没有记录（从没动过这个开关），请用户到那一页看一眼 |
-| 最后有一行 `!!`：自动更新是开着的 | 不算 `NO`，但先请用户在微信输入法设置里关掉自动更新，否则它可能中途自己升级（`references/versions.md`） |
+| 自动更新不是「关」 | 这一行不是 `ok` 时，凡是要重启输入法的脚本都会拒绝运行。开着：请用户在微信输入法的设置里关掉。设置文件里没有记录（从没动过这个开关）：请用户到设置里看一眼，开着就关掉；本来就是关的，运行 `python3 scripts/status.py update-off` 记下这次确认。这条命令只在用户亲眼看过之后运行（`references/versions.md`） |
 | 有一行 `!!`：当前选中的不是微信输入法 | 不算 `NO`，但推送之前请用户把输入法切到微信输入法 |
 | 没有其他关联设备 | 用户先把手机关联上，见 `references/devices.md` |
 | helper 没编译 | 重跑 `setup.sh`（需要 Xcode Command Line Tools） |
@@ -174,7 +174,7 @@ python3 scripts/trim.py live ~/wetype-rollback-trim     # 真的拿掉（输入�
 
 ## 出了问题
 
-`NO` / `NOT pushed`、连续五批没确认、「稍后再试」、输入法没起来、菜单栏里微信输入法不见了、`oldest kept` 变大、自动升级了：都在 `references/troubleshooting.md`。先读再动手，不要靠重试硬闯。
+`NO` / `NOT pushed`、连续五批没确认、「稍后再试」、脚本说自动更新没关、输入法没起来、菜单栏里微信输入法不见了、`oldest kept` 变大、自动升级了：都在 `references/troubleshooting.md`。先读再动手，不要靠重试硬闯。
 
 ## 参考文件
 
@@ -201,10 +201,11 @@ python3 scripts/trim.py live ~/wetype-rollback-trim     # 真的拿掉（输入�
 | 瘦身拿掉约 8 万个词后，词库不再被输入法自己清理 | ✅ 两小时后对比，丢 0 个 |
 | 迁移结束时把词库导出成表格（词、拼音、次数、时间） | ✅ |
 | 本仓库的脚本：导入、挑词、瘦身、排队、备份、对比 | ✅ 在词库副本上跑过；导入算出的记录和那次写进词库的逐字段一致（时间整体平移除外） |
-| `setup.sh` 从零取 imefuse、编译小工具、自检 | ✅ |
-| 本仓库的脚本对着真的输入法和服务器：环境自检、排计划（停输入法、拍快照）、推一小批 16 条（输入法停 0.2 秒，7.6 秒后服务器收下）、推完用 `compare.py` 对比（词库和快照逐键一致） | ✅ 各跑过一次 |
-| 本仓库的脚本里其余会停输入法、写真词库的路径（备份、插队、连续推送、没确认后补推、挑词子集、瘦身、导入、恢复） | 🟡 在替身环境里整套跑通：词库是副本，输入法进程是模拟的（这套测试用的替身不在仓库里）。停、写、启、唤醒用的是上一行验证过的同一段代码，这些命令本身没有对着真的输入法跑过 |
-| 出错时的收尾（写到一半被 kill 或 Ctrl-C 后自动放回、日志结尾不完整时不写、输入法停不下来或抢先回来时不写、两个脚本同时跑时后来的让路、已拿掉的词不再推出去、输入法自己的队列超过一批时先推不加） | 🟡 只在替身环境里逐项试过 |
+| `setup.sh` 从零编译小工具、自检；随带的 imefuse 模块和上游那个提交逐字节相同 | ✅ 在禁止联网的沙盒里也跑完了 |
+| 本仓库的脚本对着真的输入法和服务器：环境自检、排计划（停输入法、拍快照）、推一小批 16 条（输入法停 0.2 秒，约 8 秒后服务器收下）、推完用 `compare.py` 对比（词库和快照逐键一致） | ✅ 0.1.0 和 0.1.1 各跑过一次。0.1.1 那次前后对照，应用的「上次检查更新时间」和版本都没有变 |
+| 自动更新开关的检查（0.1.1 加的） | 🟡 真的设置文件读出来是「关」，上一行 0.1.1 那次就是带着这个检查跑的。「开」和「没有记录」只在设置文件的副本上试过：这两种情况下，备份、排计划、推送、插队、导入、瘦身、恢复都在停输入法之前退出，词库副本没有变化；没有记录、但用 `status.py update-off` 记过确认之后，自检这一行显示 `ok`，推一小批照常进行；开关开着时，记过确认也照样退出；连续推送途中把开关打开，下一批之前退出，输入法照常在运行；设置文件读不出来时不停输入法，连续推送等一阵之后自己停下 |
+| 本仓库的脚本里其余会停输入法、写真词库的路径（备份、插队、连续推送、没确认后补推、挑词子集、瘦身、导入、恢复） | 🟡 在替身环境里整套跑通（0.1.0 和 0.1.1 各跑过一遍）：词库是副本，输入法进程是模拟的（这套测试用的替身不在仓库里）。停、写、启、唤醒用的是「对着真的输入法和服务器」那一行验证过的同一段代码，这些命令本身没有对着真的输入法跑过 |
+| 出错时的收尾（写到一半被 kill 或 Ctrl-C 后自动放回、日志结尾不完整时不写、输入法停不下来或抢先回来时不写、两个脚本同时跑时后来的让路、已拿掉的词的词条和读音索引不再推出去、输入法自己的队列超过一批时先推不加） | 🟡 只在替身环境里逐项试过（0.1.0 和 0.1.1 各一遍） |
 | 从新版本退回 3.0.3 | 🟡 只做过一次，且手里有升级前的明文词库 |
 | 全部做完后把 Mac 升回新版本 | 🟡 还没有做。升级时的词库转换见过一次（3.0.3 升 3.0.5，词都在），升级之后同步是否照常没有核对 |
 | 安卓手机作为接收端 | ❌ 没有试过 |

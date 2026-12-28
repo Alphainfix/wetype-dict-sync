@@ -1,6 +1,12 @@
-"""Read-only status of the live WeType dictionary and its sync head. Safe while the input method runs.
+"""Read-only status of the live WeType dictionary and its sync head. Safe while the input method runs: nothing
+of WeType's is written.
 
-usage: status.py check          is everything in place? (version, plain dictionary, switches, linked devices, helpers)
+usage: status.py check          is everything in place? (version, plain dictionary, switches, linked devices,
+                                automatic update off, helpers)
+       status.py update-off     record, in the state folder, that the user looked at the automatic update
+                                switch in WeType settings and it shows off. Only needed while the settings
+                                file holds no value for that switch (check says so). Run it only after the
+                                user has looked.
        status.py devices        the linked devices as WeType lists them (no account or device ids)
        status.py [N [SECONDS]]  the sync line, N times, SECONDS apart (only changed lines are printed)
 
@@ -90,6 +96,19 @@ def check():
         devs = devices(store)
         others = [x for x in devs if not x['is_self']]
         row(bool(others), '%d other linked device(s)' % len(others), '设置 → 跨设备 → 关联设备 (references/devices.md)')
+        update = auto_update(store)
+        if update == 'unknown' and update_confirmed():
+            row(True, 'automatic update: no value in the settings file; off as the user confirmed (status.py update-off)')
+        elif update == 'unknown':
+            row(False, 'automatic update known to be off',
+                'the settings file holds no value for the switch (never touched), so the tools that restart the '
+                'input method refuse to run. Have the user look at the automatic update switch in WeType settings: '
+                'if it is on, they switch it off; if it is off, run `python3 scripts/status.py update-off` '
+                '(references/versions.md)')
+        else:
+            row(update == 'off', 'automatic update switched off',
+                'WeType could replace this version in the middle of the work, so the tools that restart it refuse to '
+                'run: have the user switch automatic update off in WeType settings (references/versions.md)')
     except RuntimeError as e:
         row(False, 'settings store readable', hide_words(e))
     for name in ('poke', 'tok', 'pos', 'ner'):
@@ -103,15 +122,26 @@ def check():
         except Exception as e:  # noqa: BLE001
             row(False, 'dictionary readable', hide_words(repr(e)))
     print('    screen locked: %s | idle %.0f s | voice input recording: %s' % (locked(), idle(), voice_busy()))
-    try:
-        keep = {b'\x01': 'on', b'\x00': 'off'}.get(settings().get(b'keepLatestVersion'), 'unknown')
-        print('%s WeType\'s own automatic update: %s%s' % (
-            '!!  ' if keep == 'on' else '    ', keep,
-            '  -> it can replace this version by itself in the middle of the work: have the user switch it off in '
-            'WeType settings first (references/versions.md)' if keep == 'on' else ' (references/versions.md)'))
-    except RuntimeError:
-        pass
     return ok
+
+
+def confirm_update_off():
+    """Record that the user looked at WeType's automatic update switch and it shows off. Accepted only while the
+    settings file holds no value for the switch: a stored value always wins."""
+    try:
+        state = auto_update()
+    except RuntimeError as e:
+        raise SystemExit(hide_words(e)) from None
+    if state == 'on':
+        raise SystemExit('WeType\'s settings say that automatic update is switched on: have the user switch it off in '
+                         'WeType settings. Nothing was recorded.')
+    if state == 'off':
+        print('WeType\'s settings already say that automatic update is switched off: nothing to record')
+        return
+    path = state_dir() / UPDATE_OK
+    path.write_text('the user looked at the automatic update switch in WeType settings: it shows off\n')
+    os.chmod(path, 0o600)
+    print('recorded in %s: the user looked, and automatic update shows off. Delete that file to take it back.' % path)
 
 
 def show_devices():
@@ -129,6 +159,9 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a and a[0] == 'check':
         sys.exit(0 if check() else 1)
+    if a and a[0] == 'update-off':
+        confirm_update_off()
+        sys.exit(0)
     if a and a[0] == 'devices':
         show_devices()
         sys.exit(0)

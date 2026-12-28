@@ -49,7 +49,7 @@ What this does: it queues the dictionary's words as ordinary change records, 256
 | Reading or writing the dictionary on a phone or on Windows | ❌ |
 | Syncing English words and custom phrases to other devices | ❌ English words are imported on the Mac only; phrases have their own sync switch |
 
-✅ means the method worked in one real migration. That migration used an earlier version of these scripts. The cleaned-up version in this repository has run against the real input method only for the setup check, planning, one small batch and the comparison; every other command ran on copies of the dictionary with a simulated input method. The last section of [`SKILL.md`](skills/wetype-dict-sync/SKILL.md) lists each item.
+✅ means the method worked in one real migration. That migration used an earlier version of these scripts. The cleaned-up version in this repository has run against the real input method only for the setup check, planning, one small batch and the comparison (once with 0.1.0 and once with 0.1.1); every other command ran on copies of the dictionary with a simulated input method (repeated with 0.1.1). The last section of [`SKILL.md`](skills/wetype-dict-sync/SKILL.md) lists each item.
 
 ## Install
 
@@ -113,7 +113,7 @@ A batch is 256 records and takes about 8 seconds, so 100,000 records take about 
 
 ```bash
 cd skills/wetype-dict-sync
-bash scripts/setup.sh              # fetches imefuse at a pinned commit, builds four small helpers
+bash scripts/setup.sh              # builds four small helpers, then runs the self-check (no download, no network)
 python3 scripts/status.py check    # go on only when every line says ok
 ```
 
@@ -122,7 +122,7 @@ The steps after that are in [`skills/wetype-dict-sync/SKILL.md`](skills/wetype-d
 ## Requirements
 
 - **macOS with WeType 3.0.3**, whose dictionary is a plain LevelDB. From 3.0.4 on the dictionary is encrypted and the scripts refuse to run. How to stay on 3.0.3, go back to it, and when to upgrade: [`references/versions.md`](skills/wetype-dict-sync/references/versions.md). Read it before you start.
-- Xcode Command Line Tools (`git`, `python3`, `swiftc`). No other dependencies.
+- Xcode Command Line Tools (`python3`, `swiftc`). No other dependencies, and nothing is downloaded at run time.
 - iPhone, iPad and Windows are receiving devices only, and nothing is installed on them. The versions used were the iOS / iPadOS client 4.0.4 and Windows 3.0.4; others were not tried.
 - The method worked in one real migration (with an earlier version of these scripts): about 147,000 Sogou entries, about 106,000 records pushed, received on an iPhone, an iPad and a Windows PC. The last section of [`SKILL.md`](skills/wetype-dict-sync/SKILL.md) lists what was verified and what was not.
 
@@ -130,9 +130,9 @@ The steps after that are in [`skills/wetype-dict-sync/SKILL.md`](skills/wetype-d
 
 - While pushing, it restarts WeType again and again (about a second per batch), then a nearly invisible window takes keyboard focus for under a second to wake it (again every few seconds while the server has not confirmed, at most 9 times per batch). The continuous push (`feed.py run`) happens only after two idle minutes or while the screen is locked; planning, a small batch, a backup, an import, a trim and a restore stop the input method at once, for one to a few seconds.
 - It appends data to WeType's dictionary. Before an import or a trim it makes a full copy, and puts it back if a check fails or the run is interrupted.
-- Before each restart it sets WeType's "last update check" time to now, so that the restart does not trigger an automatic upgrade (these tools cannot write the newer dictionary).
+- It changes no update setting. An automatic upgrade in the middle of the work would convert the dictionary into the encrypted form these tools cannot write, so before each restart the scripts read WeType's own automatic update switch and exit unless it is off. If it is on, switch it off yourself in WeType settings. If the settings file holds no value for it (the switch was never touched), look at it, make sure it is off, and have the agent record that with `status.py update-off`.
 - State lives in `~/.wetype-dict-sync`. It holds your dictionary's contents and is readable by you only.
-- The scripts make no network connections, except `setup.sh`, which fetches imefuse from GitHub at one pinned commit. The scripts send your dictionary nowhere themselves; the words leave only through WeType's own sync. The scripts print counts, never words.
+- The scripts make no network connections and download nothing: the imefuse modules they use come with the skill (`scripts/vendor/`). The scripts send your dictionary nowhere themselves; the words leave only through WeType's own sync. The scripts print counts, never words.
 
 ## FAQ
 
@@ -158,7 +158,7 @@ The scripts run on a Mac only. WeType for Windows works as a receiving device: o
 
 ### Does my dictionary get uploaded anywhere?
 
-Not by these scripts. The words reach your linked devices only through WeType's own sync (Tencent's servers), which is the point of this tool; nothing goes anywhere else. Classification uses the tokenizer and named-entity recognition built into macOS, on your machine. The scripts make no network connections (except `setup.sh`, which fetches imefuse) and print only counts.
+Not by these scripts. The words reach your linked devices only through WeType's own sync (Tencent's servers), which is the point of this tool; nothing goes anywhere else. Classification uses the tokenizer and named-entity recognition built into macOS, on your machine. The scripts make no network connections and print only counts.
 
 ### What happens above 100,000 words?
 
@@ -180,12 +180,13 @@ skills/wetype-dict-sync/
   references/       versions, import, selection and trim, devices, troubleshooting, how it works
   scripts/          setup.sh, status.py, backup.py, import_words.py, select_words.py,
                     feed.py, trim.py, compare.py, restore.py, wt.py (shared code) and a few Swift helpers
+  scripts/vendor/   the imefuse modules the scripts use (MIT, unchanged) and NOTICE.md
 .claude-plugin/     Claude Code plugin manifests
 AGENTS.md           notes for an agent that opens this repository directly
 ```
 
 ## Credits and licence
 
-LevelDB reading and writing and the Sogou dictionary parser come from [imefuse](https://github.com/panda-z519/imefuse) (MIT). It is not bundled; `setup.sh` fetches one pinned commit.
+LevelDB reading and writing and the Sogou dictionary parser come from [imefuse](https://github.com/panda-z519/imefuse) (MIT). The twelve files used are included unchanged in [`scripts/vendor/imefuse/`](skills/wetype-dict-sync/scripts/vendor/imefuse), with its licence in the same folder; where they come from and how to check them is in [`NOTICE.md`](skills/wetype-dict-sync/scripts/vendor/NOTICE.md).
 
 Released under the [MIT](LICENSE) licence. WeType, 微信输入法 and 微信键盘 are product names of Tencent, and Sogou Pinyin is a product name of its owner. This project is not affiliated with them. The WeType icon in the header images is a trademark of Tencent, shown only to identify the product this tool works with; it is not covered by the MIT licence.

@@ -14,7 +14,8 @@ This repository is one Agent Skill: `skills/wetype-dict-sync/`. It moves a perso
 
 - The dictionary is private data: it holds names and sentences the user typed. The scripts print counts only. Do not print words, paste word lists into the conversation, or send them to any service.
 - The scripts only write the plain dictionary of WeType 3.0.3 for macOS. On any other version they refuse; do not work around that.
-- `setup.sh` downloads third-party code (imefuse, MIT, one pinned commit). Tell the user and get their agreement first.
+- The scripts download nothing and make no network connections. The imefuse modules they use (MIT) are in `scripts/vendor/`; `setup.sh` compiles four small Swift helpers and runs the self-check.
+- The scripts change no update setting. They refuse to restart the input method unless WeType's automatic update switch is off; switching it off in WeType settings is the user's to do. When the settings file holds no value for the switch, the user looks at it and you record their answer with `python3 scripts/status.py update-off`. Never run that command without asking them.
 - Pushing restarts the input method for about a second per batch and briefly takes keyboard focus. Tell the user before starting, and prefer a time when they are away.
 - Rehearse on a copy first: `count`, then `apply`, then `live`. Every `live` command takes a rollback folder.
 - Settings on the phone, pairing codes and typing tests are the user's to do. Do not promise to click through the interface for them.

@@ -175,6 +175,7 @@ def make_plan(args):
         assert (src / 'db_path.conf').is_file(), 'not a userDict/v5 folder: %s' % src
     else:
         check_ready()
+        refuse_auto_update()        # before anything of an earlier plan is moved aside
         if voice_busy():
             raise Busy('a voice input is being recorded: try again when it is finished')
     if o['reset']:

@@ -13,8 +13,11 @@ Ctrl-C, a plain `kill`, or the STOP file of feed.py: it then starts the input me
 
 Environment:
     WETYPE_SYNC_HOME   state folder of these tools (default ~/.wetype-dict-sync): plan, positions, log, helpers
-    IMEFUSE_HOME       a checkout of imefuse (default <state folder>/imefuse, fetched by setup.sh)
     WETYPE_DATA        WeType's data folder (default ~/Library/Application Support/WeType)
+
+The LevelDB reader, the WriteBatch encoder and its checksum, WeType's value shift, the Sogou dictionary parser
+and the neutral table format come from imefuse (MIT); the modules used are in vendor/imefuse, copied unchanged
+(vendor/NOTICE.md). These tools download nothing.
 
 The other scripts do `from wt import *`, so everything public here is part of their namespace.
 """
@@ -45,18 +48,15 @@ LIVE = BASE / 'userDict/v5'
 SETTINGS = BASE / 'mmkv/wetype.settings'
 BIN = HOME / 'bin'
 SUPPORTED = ('3.0.3',)
-DEFAULTS_DOMAIN = 'com.tencent.inputmethod.wetype'
+BUNDLE_ID = 'com.tencent.inputmethod.wetype'
+UPDATE_OK = 'update-off-confirmed'      # in the state folder: the user looked, automatic update shows off
 
 
-def _find_imefuse():
-    for p in (os.environ.get('IMEFUSE_HOME'), HOME / 'imefuse'):
-        if p and (Path(p) / 'imefuse/leveldb/reader.py').is_file():
-            return str(p)
-    raise SystemExit('imefuse was not found. Run scripts/setup.sh first: it fetches the pinned commit into %s '
-                     '(or point IMEFUSE_HOME at a checkout).' % (HOME / 'imefuse'))
-
-
-sys.path.insert(1, _find_imefuse())     # after the scripts' own folder, so nothing in the checkout shadows them
+_VENDOR = Path(__file__).resolve().parent / 'vendor'
+if not (_VENDOR / 'imefuse/leveldb/reader.py').is_file():
+    raise SystemExit('the imefuse modules that come with these tools are missing from %s: install the skill again' % _VENDOR)
+os.environ.pop('IMEFUSE_HOME', None)    # imefuse would read it as a stand-in home folder; these tools use the real one
+sys.path.insert(1, str(_VENDOR))        # after the scripts' own folder, so nothing in there shadows them
 from imefuse.leveldb import reader, writer  # noqa: E402
 from imefuse.adapters import wetype as w  # noqa: E402
 
@@ -769,7 +769,7 @@ def input_source():
 def source_is_wetype(source=None):
     """True / False, or None when the selected input source cannot be read."""
     source = input_source() if source is None else source
-    return source.startswith(DEFAULTS_DOMAIN) if source else None
+    return source.startswith(BUNDLE_ID) if source else None
 
 
 def voice_busy():
@@ -788,15 +788,45 @@ def idle():
     return int(re.search(rb'"HIDIdleTime" = (\d+)', raw)[1]) / 1e9
 
 
-def hold_updates():
-    """Keep a restart of the input method from setting off an update check.
+def auto_update(store=None):
+    """WeType's own automatic update switch as its settings file has it: 'on', 'off', or 'unknown' when the
+    file holds no value for it (never touched: WeType's own default applies, and only its settings window can
+    tell which that is). Raises RuntimeError when the settings file cannot be read."""
+    store = settings() if store is None else store
+    return {b'\x01': 'on', b'\x00': 'off'}.get(store.get(b'keepLatestVersion'), 'unknown')
 
-    The app's updater looks for a new version every two hours, counted from the stored time of its last check,
-    which it reads when it starts; a newer version converts the dictionary into a store these tools cannot
-    write. Stamping that time with the present before the app is started keeps a check from landing for the
-    next two hours. The app rewrites the value at its next check, so there is nothing to restore."""
-    subprocess.run(['/usr/bin/defaults', 'write', DEFAULTS_DOMAIN, 'SULastCheckTime', '-date',
-                    time.strftime('%Y-%m-%d %H:%M:%S +0000', time.gmtime())], capture_output=True, check=False)
+
+def update_confirmed():
+    """Has the user said that the switch shows off (`status.py update-off`)? Only asked while no value is stored."""
+    return (HOME / UPDATE_OK).is_file()
+
+
+def refuse_auto_update():
+    """Do not restart the input method while it may replace itself with a newer version.
+
+    WeType can install a newer version by itself, and a newer version converts the dictionary into a store
+    these tools cannot write. These tools change nothing about updates: the switch belongs to the user, in
+    WeType's own settings. They go on only when the settings file says it is off, or holds no value and the
+    user has confirmed that it shows off. Otherwise they stop here, before the input method is stopped: with a
+    plain SystemExit when the switch is on or not known to be off, with Later when the settings file cannot be
+    read at the moment."""
+    try:
+        state = auto_update()
+    except RuntimeError as e:
+        raise Later('WeType\'s settings file cannot be read right now (%s), so these tools cannot tell whether its '
+                    'automatic update is on. The input method was not stopped. Try again in a moment.'
+                    % hide_words(e)) from None
+    if state == 'on':
+        raise SystemExit('WeType\'s automatic update is switched on: it could replace this version in the middle of '
+                         'the work, and these tools cannot write the newer dictionary. The input method was not '
+                         'stopped and the dictionary was not touched. Have the user switch automatic update off in '
+                         'WeType settings, then run this again (references/versions.md).')
+    if state == 'unknown' and not update_confirmed():
+        raise SystemExit('WeType\'s settings file holds no value for its automatic update switch (it was never '
+                         'touched), so these tools cannot tell whether it is on. The input method was not stopped and '
+                         'the dictionary was not touched. Have the user look at that switch in WeType settings: if it '
+                         'is on, they switch it off; if it is off, run `python3 scripts/status.py update-off` to '
+                         'record that they looked. Then run this again (references/versions.md).')
 
 
 def check_ready(sync=False, db=None):
@@ -813,7 +843,11 @@ def check_ready(sync=False, db=None):
     if db and d.name != db:
         raise SystemExit('the dictionary folder is not the one the plan was built from (another account signed in?)')
     if sync:
-        store = settings()
+        try:
+            store = settings()
+        except RuntimeError as e:
+            raise Later('WeType\'s settings file cannot be read right now (%s), so these tools cannot tell whether sync '
+                        'is switched on. Nothing was changed. Try again in a moment.' % hide_words(e)) from None
         off = [name for name, on in switches(store).items() if on is False]
         if off:
             raise SystemExit('switched off in WeType settings (跨设备): ' + ', '.join(off))
@@ -840,8 +874,9 @@ def tool_lock():
 
 
 def stop_for_write():
-    """Stop the input method, or raise Later with it running (or started again) and nothing changed."""
-    hold_updates()
+    """Stop the input method, or raise Later with it running (or started again) and nothing changed. Exits
+    with a plain SystemExit, the input method untouched, unless automatic update is off (refuse_auto_update)."""
+    refuse_auto_update()
     if stop_engine():
         return
     time.sleep(3)                   # it was asked to quit and may still do so
@@ -855,7 +890,8 @@ def engine_down(d):
     """Stop the input method and hold the dictionary's LOCK for the body; always start the input method again.
 
     Raises Later, with nothing changed, when this is not the moment: a voice input is being recorded, another of
-    these tools is at work, the input method does not quit, or it comes back before the dictionary is locked."""
+    these tools is at work, the input method does not quit, or it comes back before the dictionary is locked.
+    Exits with a plain SystemExit, nothing changed, unless WeType's automatic update is off."""
     if voice_busy():
         raise Busy('a voice input is being recorded: try again when it is finished')
     with tool_lock():

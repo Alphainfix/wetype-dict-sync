@@ -53,7 +53,7 @@
 | 在手机、Windows 上直接读写词库 | ❌ |
 | 把英文词、自定义短语（常用语）同步到其他设备 | ❌ 英文词只导入到 Mac；常用语有它自己的同步开关 |
 
-✅ 指这套方法在一次真实迁移里做成过。那次用的是这些脚本的前一版；本仓库里整理后的版本，对着真的输入法只跑过环境自检、排计划、推一小批和对比，其余命令在词库副本和模拟的输入法上跑通。逐项见 [`SKILL.md`](skills/wetype-dict-sync/SKILL.md) 最后一节。
+✅ 指这套方法在一次真实迁移里做成过。那次用的是这些脚本的前一版；本仓库里整理后的版本，对着真的输入法只跑过环境自检、排计划、推一小批和对比（0.1.0 和 0.1.1 各跑过一次），其余命令在词库副本和模拟的输入法上跑通（0.1.1 重跑过）。逐项见 [`SKILL.md`](skills/wetype-dict-sync/SKILL.md) 最后一节。
 
 ## 安装
 
@@ -121,7 +121,7 @@ OK   16 new record(s) queued and taken by the server (plan position 16 of 173348
 
 ```bash
 cd skills/wetype-dict-sync
-bash scripts/setup.sh              # 取 imefuse（固定版本）、编译四个小工具
+bash scripts/setup.sh              # 编译四个小工具，然后自检（不下载、不联网）
 python3 scripts/status.py check    # 每一行都是 ok 再往下
 ```
 
@@ -130,7 +130,7 @@ python3 scripts/status.py check    # 每一行都是 ok 再往下
 ## 适用范围
 
 - **macOS，微信输入法 3.0.3**（词库是明文 LevelDB）。3.0.4 起词库加密，脚本会拒绝运行。怎么停在 3.0.3、怎么退回、什么时候升级，见 [`references/versions.md`](skills/wetype-dict-sync/references/versions.md)，动手之前先读。
-- 需要 Xcode Command Line Tools（`git`、`python3`、`swiftc`），没有其他依赖。
+- 需要 Xcode Command Line Tools（`python3`、`swiftc`），没有其他依赖，运行时不下载任何东西。
 - iPhone、iPad、Windows 只是接收端，不需要在上面装任何东西。验证时用的是 iOS / iPadOS 客户端 4.0.4 和 Windows 3.0.4，别的版本没有试过。
 - 这套方法做成过一次真实迁移（用的是这些脚本的前一版）：约 14.7 万条搜狗词条，推送约 10.6 万条记录，iPhone、iPad 和 Windows 电脑都收到。哪些验证过、哪些没有，逐项写在 [`SKILL.md`](skills/wetype-dict-sync/SKILL.md) 最后一节。
 
@@ -138,9 +138,9 @@ python3 scripts/status.py check    # 每一行都是 ok 再往下
 
 - 推送时反复重启微信输入法（每批约一秒），随后一个几乎看不见的小窗口抢一下键盘焦点（不到一秒；服务器没确认时每隔几秒再来一次，一批最多 9 次）来唤醒它。连续推送（`feed.py run`）只在电脑两分钟没人碰或锁屏时进行；排计划、推一小批、备份、导入、瘦身、恢复会立刻让输入法停一秒到几秒。
 - 往微信输入法的词库里追加数据。导入和瘦身之前先做完整拷贝，校验不过或中途被打断都自动还原。
-- 每次重启输入法之前，把它的「上次检查更新时间」记成当前时间，免得重启顺带触发自动升级（新版本的词库这套工具写不了）。
+- 不改任何和更新有关的设置。微信输入法中途自动升级会把词库转成加密的，这套工具就写不了了，所以每次重启输入法之前，脚本先读取它设置里的自动更新开关，不是「关」就退出：开着的，请你自己在微信输入法的设置里关掉；设置里没有记录的（从没动过这个开关），请你看一眼，确认是关的，再让 agent 用 `status.py update-off` 记下来。
 - 状态文件放在 `~/.wetype-dict-sync`，其中含有你的词库内容，仅本人可读。
-- 脚本本身不联网（除了 `setup.sh` 从 GitHub 取 imefuse，取的是固定的一个提交），不把词库发到任何地方；词是微信输入法自己经它的同步功能传出去的。脚本只打印数量，不打印词。
+- 脚本不联网，也不下载任何东西：用到的 imefuse 模块随 skill 一起带着（`scripts/vendor/`）。脚本不把词库发到任何地方；词是微信输入法自己经它的同步功能传出去的。脚本只打印数量，不打印词。
 
 ## 常见问题
 
@@ -170,7 +170,7 @@ Mac 上在 `~/Library/Application Support/WeType/userDict/v5/`。3.0.3 是明文
 
 ### 会不会把我的词库传到别处？
 
-脚本自己不会。词只经微信输入法自己的同步功能（腾讯的服务器）传到你关联的设备上，这正是这个工具要做的事；除此之外不发到任何地方。分类和挑词用 macOS 自带的分词和命名实体识别，全在本机做。脚本不联网（`setup.sh` 取 imefuse 除外），只打印数量。
+脚本自己不会。词只经微信输入法自己的同步功能（腾讯的服务器）传到你关联的设备上，这正是这个工具要做的事；除此之外不发到任何地方。分类和挑词用 macOS 自带的分词和命名实体识别，全在本机做。脚本不联网，只打印数量。
 
 ### 推送要多久？能中途停吗？
 
@@ -188,12 +188,13 @@ skills/wetype-dict-sync/
   references/       版本、导入、挑词和瘦身、设备、排错、机制
   scripts/          setup.sh、status.py、backup.py、import_words.py、select_words.py、
                     feed.py、trim.py、compare.py、restore.py、wt.py（公共部分）和几个 Swift 小工具
+  scripts/vendor/   随带的 imefuse 模块（MIT，原样未改）和说明 NOTICE.md
 .claude-plugin/     Claude Code 插件清单
 AGENTS.md           给直接打开这个仓库的 agent 的说明
 ```
 
 ## 致谢与许可
 
-LevelDB 读写和搜狗词库解析来自 [imefuse](https://github.com/panda-z519/imefuse)（MIT）。本项目不打包它，`setup.sh` 会取固定的一个提交。
+LevelDB 读写和搜狗词库解析来自 [imefuse](https://github.com/panda-z519/imefuse)（MIT）。用到的 12 个文件原样放在 [`scripts/vendor/imefuse/`](skills/wetype-dict-sync/scripts/vendor/imefuse)，它的许可证在同一个文件夹里；出处和核对办法见 [`NOTICE.md`](skills/wetype-dict-sync/scripts/vendor/NOTICE.md)。
 
 本项目以 [MIT](LICENSE) 许可发布。「微信输入法」「WeType」「微信键盘」是腾讯的产品名称，「搜狗输入法」是其所有者的产品名称；本项目与它们没有关联。头图里的微信输入法图标是腾讯的商标，只用来指明本工具配合的是哪个产品，不在 MIT 许可的范围内。
